@@ -29,6 +29,8 @@ from seo_copy import OG_LOCALE, SEO  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 BASE = "https://partymixer.it/"
 PLAY = "https://play.google.com/store/apps/details?id=it.partymixer.dj"
+# ID di misurazione GA4 dello stream web di partymixer.it. Vuoto = niente Analytics, niente banner, nessun cookie.
+GA_ID = ""
 LANGS = ["it", "en", "de", "es", "fr", "pt"]
 LOCALE = {"it": "it-IT", "en": "en-US", "de": "de-DE", "es": "es-ES", "fr": "fr-FR", "pt": "pt-BR"}
 LANG_NAME = {"it": "Italiano", "en": "English", "de": "Deutsch", "es": "Español", "fr": "Français", "pt": "Português"}
@@ -154,15 +156,21 @@ def page(lang, title, desc, body, depth, alt_path, extra_head="", nav_active="")
 <footer class="foot">
 <div class="wrap foot-in">
 <div><a class="brand" href="{up}{lang}/">{LOGO}<span>Party Mixer <b>DJ</b></span></a></div>
-<nav aria-label="Footer"><a href="{up}{lang}/manual/">{esc(u["manual"])}</a><a href="{up}privacy/#{lang}">{esc(u["privacy"])}</a><a href="{PLAY}&amp;hl={lang}">Google Play</a></nav>
+<nav aria-label="Footer"><a href="{up}{lang}/manual/">{esc(u["manual"])}</a><a href="{up}privacy/#{lang}">{esc(u["privacy"])}</a><a href="{PLAY}&amp;hl={lang}">Google Play</a><a href="#" data-consent-open hidden>Cookie</a></nav>
 <nav class="foot-langs" aria-label="{esc(u["lang"])}">{langs}</nav>
 <p class="dim">{esc(u["contact"])}</p>
 </div>
 </footer>
 <script>document.querySelectorAll('[data-lang]').forEach(function(a){{a.addEventListener('click',function(){{try{{localStorage.setItem('lang',a.dataset.lang)}}catch(e){{}}}})}});</script>
-</body>
+{consent(lang, up)}</body>
 </html>
 """
+
+
+def consent(lang, up):
+    if not GA_ID:
+        return ""
+    return f'<script src="{up}assets/consent.js" data-ga="{GA_ID}" data-lang="{lang}" defer></script>\n'
 
 
 def play_btn(lang, cls="btn"):
@@ -561,6 +569,9 @@ def main():
         (ROOT / "sitemap.xml").write_text(sitemap(page_ids))
         (ROOT / "robots.txt").write_text(f"User-agent: *\nAllow: /\n\nSitemap: {BASE}sitemap.xml\n")
         (ROOT / "404.html").write_text(not_found())
+        # la privacy è scritta a mano: qui si aggiorna solo l'ID GA del banner
+        pv = ROOT / "privacy/index.html"
+        pv.write_text(re.sub(r'(consent\.js" data-ga=")[^"]*"', lambda m: m.group(1) + GA_ID + '"', pv.read_text()))
 
     print("ok")
 
