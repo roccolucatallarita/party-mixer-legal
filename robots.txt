@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://partymixer.it/sitemap.xml

@@ -90,7 +90,6 @@ p{margin:0 0 1em}
 /* gallery */
 section.wrap{padding-top:3.5rem;padding-bottom:1rem}
 .gallery{display:flex;gap:1rem;overflow-x:auto;scroll-snap-type:x mandatory;padding:1rem 0 1.25rem;scrollbar-color:var(--line2) transparent}
-.gallery a{flex:0 0 min(80%,30rem);scroll-snap-align:start;border-radius:14px;overflow:hidden;border:1px solid var(--line2)}
 .gallery img{transition:transform .3s}
 .gallery a:hover img{transform:scale(1.03)}
 
@@ -162,3 +161,25 @@ section.wrap{padding-top:3.5rem;padding-bottom:1rem}
 .pick a{display:block;border:1px solid var(--line2);border-radius:999px;padding:.4rem 1rem;color:var(--text);text-decoration:none}
 
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}.hero-dev{transform:none}}
+
+/* SEO sections */
+.uses{text-align:center;max-width:52rem}
+.uses .lead{color:var(--muted)}
+.gallery figure{flex:0 0 min(80%,30rem);scroll-snap-align:start;margin:0}
+.gallery figure a{display:block;border-radius:14px;overflow:hidden;border:1px solid var(--line2)}
+.gallery figcaption{color:var(--muted);font-size:.9rem;margin-top:.5rem}
+.faq-list{max-width:48rem;margin:1.5rem auto 0}
+.faq details{border-bottom:1px solid var(--line)}
+.faq summary{list-style:none;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:1rem;padding:1rem 0}
+.faq summary::-webkit-details-marker{display:none}
+.faq summary::after{content:"+";font-family:var(--head);font-size:1.4rem;color:var(--a);flex:none;transition:transform .2s}
+.faq details[open] summary::after{transform:rotate(45deg)}
+.faq summary h3{margin:0;font-size:1.1rem;font-family:var(--body);font-weight:600}
+.faq details p{color:var(--muted);margin:0 0 1.1rem}
+.foot-langs{display:flex;flex-wrap:wrap;gap:.25rem 1rem;flex-basis:100%}
+.foot-langs a{color:var(--muted);text-decoration:none;font-size:.9rem}
+.foot-langs a[aria-current]{color:var(--text)}
+.pick-list{flex-direction:column;align-items:center;text-align:left;max-width:40rem;margin-inline:auto!important}
+.pick-list li{width:100%}
+.pick-list a{border-radius:12px!important}
+.pick-list p{margin:.35rem 1rem 0}

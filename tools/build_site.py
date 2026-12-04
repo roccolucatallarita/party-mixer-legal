@@ -9,6 +9,7 @@ Legge da HEAD del repo Android (non dai file modificati e non committati):
   - app/src/main/res/font/space_grotesk_bold.ttf
 La cartella privacy/ e video/ non vengono toccate.
 """
+import datetime
 import html
 import io
 import json
@@ -21,6 +22,9 @@ import tempfile
 from pathlib import Path
 
 from PIL import Image
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from seo_copy import OG_LOCALE, SEO  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 BASE = "https://partymixer.it/"
@@ -102,7 +106,8 @@ def page(lang, title, desc, body, depth, alt_path, extra_head="", nav_active="")
     up = "../" * depth
     u = UI[lang]
     alts = "".join(f'<link rel="alternate" hreflang="{l}" href="{BASE}{l}/{alt_path}">' for l in LANGS)
-    alts += f'<link rel="alternate" hreflang="x-default" href="{BASE}en/{alt_path}">'
+    xdef = BASE if not alt_path else f"{BASE}en/{alt_path}"
+    alts += f'<link rel="alternate" hreflang="x-default" href="{xdef}">'
     langs = "".join(
         f'<a href="{up}{l}/{alt_path}" hreflang="{l}" lang="{l}" data-lang="{l}"'
         f'{" aria-current=\"true\"" if l == lang else ""}>{LANG_NAME[l]}</a>' for l in LANGS)
@@ -126,6 +131,10 @@ def page(lang, title, desc, body, depth, alt_path, extra_head="", nav_active="")
 <meta property="og:description" content="{esc(desc)}">
 <meta property="og:image" content="{BASE}assets/og/{lang}.png">
 <meta property="og:type" content="website">
+<meta property="og:url" content="{BASE}{lang}/{alt_path}">
+<meta property="og:site_name" content="Party Mixer DJ">
+<meta property="og:locale" content="{OG_LOCALE[lang]}">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="{up}assets/icon-192.png">
 <link rel="apple-touch-icon" href="{up}assets/icon-192.png">
 <link rel="stylesheet" href="{up}assets/site.css">
@@ -146,6 +155,7 @@ def page(lang, title, desc, body, depth, alt_path, extra_head="", nav_active="")
 <div class="wrap foot-in">
 <div><a class="brand" href="{up}{lang}/">{LOGO}<span>Party Mixer <b>DJ</b></span></a></div>
 <nav aria-label="Footer"><a href="{up}{lang}/manual/">{esc(u["manual"])}</a><a href="{up}privacy/#{lang}">{esc(u["privacy"])}</a><a href="{PLAY}&amp;hl={lang}">Google Play</a></nav>
+<nav class="foot-langs" aria-label="{esc(u["lang"])}">{langs}</nav>
 <p class="dim">{esc(u["contact"])}</p>
 </div>
 </footer>
@@ -187,6 +197,7 @@ def parse_store(meta: Path):
 
 def landing(lang, s, chapters):
     u = UI[lang]
+    seo = SEO[lang]
     up = "../"
     hero_sec, feats, freepro = s["sections"][0], s["sections"][1:-1], s["sections"][-1]
     manual_note, disclaimer = s["notes"][0], s["notes"][1]
@@ -196,29 +207,48 @@ def landing(lang, s, chapters):
         lis = "".join(f"<li>{esc(x)}</li>" for x in f["items"])
         feat_html.append(f"""<section class="feat{' rev' if i % 2 == 0 else ''}">
 <div class="feat-txt"><p class="kicker">0{i}</p><h2>{esc(f["title"])}</h2><ul class="ticks">{lis}</ul></div>
-<figure class="device">{shot(lang, SECTION_SHOT[i], up, f["title"])}</figure>
+<figure class="device">{shot(lang, SECTION_SHOT[i], up, seo["shots"][SECTION_SHOT[i]])}</figure>
 </section>""")
 
     gallery = "".join(
-        f'<a href="{up}assets/shots/{lang}/{n}.webp">{shot(lang, n, up, s["title"], "g")}</a>' for n in SHOTS)
+        f'<figure><a href="{up}assets/shots/{lang}/{n}.webp">{shot(lang, n, up, seo["shots"][n], "g")}</a>'
+        f'<figcaption>{esc(seo["shots"][n])}</figcaption></figure>' for n in SHOTS)
+    faq = "".join(f"<details><summary><h3>{esc(q)}</h3></summary><p>{esc(a)}</p></details>" for q, a in seo["faq"])
+    ld = [
+        {"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Party Mixer DJ",
+         "alternateName": s["title"], "description": seo["desc"], "operatingSystem": "Android",
+         "applicationCategory": "MultimediaApplication", "applicationSubCategory": "DJ",
+         "inLanguage": LANGS, "url": f"{BASE}{lang}/", "downloadUrl": PLAY, "installUrl": PLAY,
+         "image": f"{BASE}assets/icon-192.png",
+         "screenshot": [f"{BASE}assets/shots/{lang}/{n}.webp" for n in SHOTS],
+         "featureList": [x for f in feats for x in f["items"]],
+         "offers": {"@type": "Offer", "price": "0", "priceCurrency": "EUR"}},
+        {"@context": "https://schema.org", "@type": "FAQPage", "inLanguage": lang,
+         "mainEntity": [{"@type": "Question", "name": q, "acceptedAnswer": {"@type": "Answer", "text": a}}
+                        for q, a in seo["faq"]]},
+    ]
     chips = "".join(f'<a class="chip" href="manual/#{c["id"]}">{esc(c["title"][lang])}</a>' for c in chapters)
     fp = freepro["paras"]
 
     body = f"""<section class="hero">
 <div class="wrap hero-in">
 <div class="hero-txt">
-<p class="eyebrow">{esc(u["android"])}</p>
-<h1>{esc(hero_sec["title"])}</h1>
+<p class="eyebrow">{esc(u["android"])} · {esc(hero_sec["title"])}</p>
+<h1>{esc(seo["h1"])}</h1>
 <p class="lead">{esc(s["intro"])}</p>
 <p>{esc(hero_sec["paras"][0] if hero_sec["paras"] else "")}</p>
 <div class="ctas">{play_btn(lang)}<a class="btn ghost" href="manual/">{esc(u["read_manual"])}</a></div>
 </div>
-<figure class="device hero-dev">{shot(lang, "2_automix", up, s["short"], eager=True)}</figure>
+<figure class="device hero-dev">{shot(lang, "2_automix", up, seo["shots"]["2_automix"], eager=True)}</figure>
 </div>
 </section>
 <div class="wrap" id="features">
 {''.join(feat_html)}
 </div>
+<section class="wrap uses">
+<h2>{esc(seo["uses_title"])}</h2>
+<p class="lead">{esc(seo["uses"])}</p>
+</section>
 <section class="band">
 <div class="wrap">
 <h2 class="center">{esc(freepro["title"])}</h2>
@@ -238,12 +268,21 @@ def landing(lang, s, chapters):
 <div class="chips">{chips}</div>
 <p><a class="btn ghost" href="manual/">{esc(u["read_manual"])}</a></p>
 </section>
+<section class="wrap faq" id="faq">
+<h2 class="center">{esc(seo["faq_title"])}</h2>
+<div class="faq-list">{faq}</div>
+</section>
 <section class="wrap final">
 <h2>{esc(s["short"])}</h2>
 <div class="ctas center">{play_btn(lang)}</div>
 <p class="dim">{esc(disclaimer)}</p>
 </section>"""
-    return page(lang, s["title"], s["short"], body, 1, "", nav_active="features")
+    return page(lang, seo["title"], seo["desc"], body, 1, "", extra_head=jsonld(ld), nav_active="features")
+
+
+def jsonld(objs):
+    return "".join('<script type="application/ld+json">' + json.dumps(o, ensure_ascii=False).replace("</", "<\\/")
+                   + "</script>\n" for o in objs)
 
 
 # ---------- manuale ----------
@@ -387,7 +426,7 @@ var ok=w.every(function(x){{return k.indexOf(x)>=0}});li.hidden=!ok;if(ok)vis++}
             pn += "<span></span>"
         if next_:
             pn += f'<a class="pn next" href="{next_["id"]}.html"><small>{esc(u["next"])}</small>{esc(next_["title"])}</a>'
-        content = md(p["body"], titles, lang, "../../", p["title"])
+        content = md(p["body"], titles, lang, "../../", f'{p["title"]} – {SEO[lang]["screenshot"]} Party Mixer DJ')
         first = re.sub(r"<[^>]+>", "", content.split("\n", 1)[0])[:160]
         body = f"""<div class="wrap mdoc">
 <aside class="side"><details class="side-d"><summary>{esc(u["toc"])}</summary>{toc(p["id"])}</details></aside>
@@ -400,15 +439,27 @@ var ok=w.every(function(x){{return k.indexOf(x)>=0}});li.hidden=!ok;if(ok)vis++}
 </div>
 <script>(function(){{var d=document.querySelector('.side-d');if(matchMedia('(min-width:960px)').matches)d.open=true;
 var c=d.querySelector('[aria-current]');if(c&&d.open)c.scrollIntoView({{block:'center'}});}})();</script>"""
-        (out / f'{p["id"]}.html').write_text(page(lang, f'{p["title"]} · {u["manual_title"]} Party Mixer DJ', first,
-                                                    body, 2, f'manual/{p["id"]}.html', nav_active="manual"))
+        url = f'{BASE}{lang}/manual/{p["id"]}.html'
+        ld = [
+            {"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [
+                {"@type": "ListItem", "position": 1, "name": "Party Mixer DJ", "item": f"{BASE}{lang}/"},
+                {"@type": "ListItem", "position": 2, "name": u["manual_title"], "item": f"{BASE}{lang}/manual/"},
+                {"@type": "ListItem", "position": 3, "name": p["title"], "item": url}]},
+            {"@context": "https://schema.org", "@type": "TechArticle", "headline": p["title"], "description": first,
+             "inLanguage": lang, "url": url, "keywords": p["kw"],
+             "about": {"@type": "SoftwareApplication", "name": "Party Mixer DJ", "operatingSystem": "Android"}},
+        ]
+        (out / f'{p["id"]}.html').write_text(page(lang, f'{p["title"]} – Party Mixer DJ ({u["manual_title"]})', first,
+                                                    body, 2, f'manual/{p["id"]}.html', extra_head=jsonld(ld),
+                                                    nav_active="manual"))
     return pages
 
 
 # ---------- radice ----------
 
 def root_index():
-    links = "".join(f'<li><a href="{l}/" hreflang="{l}" lang="{l}">{LANG_NAME[l]}</a></li>' for l in LANGS)
+    links = "".join(f'<li lang="{l}"><a href="{l}/" hreflang="{l}"><b>{LANG_NAME[l]}</b> · {esc(SEO[l]["h1"])}</a>'
+                    f'<p class="dim">{esc(SEO[l]["desc"])}</p></li>' for l in LANGS)
     alts = "".join(f'<link rel="alternate" hreflang="{l}" href="{BASE}{l}/">' for l in LANGS)
     return f"""<!doctype html>
 <html lang="en">
@@ -416,8 +467,9 @@ def root_index():
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark">
-<title>Party Mixer DJ</title>
-<meta name="description" content="Two-deck DJ console that mixes in time by itself. Guests request songs by QR.">
+<title>{esc(SEO["en"]["title"])}</title>
+<meta name="description" content="{esc(SEO["en"]["desc"])}">
+<link rel="canonical" href="{BASE}">
 {alts}<link rel="alternate" hreflang="x-default" href="{BASE}">
 <link rel="icon" href="assets/icon-192.png">
 <link rel="stylesheet" href="assets/site.css">
@@ -427,16 +479,44 @@ if(!ok[l]){{var n=navigator.languages||[navigator.language||'it'];l='en';for(var
 location.replace(l+'/');}})();</script>
 </head>
 <body>
-<main class="wrap pick"><p class="brand">{LOGO}<span>Party Mixer <b>DJ</b></span></p><ul>{links}</ul></main>
+<main class="wrap pick"><h1 class="brand">{LOGO}<span>Party Mixer <b>DJ</b></span></h1><ul class="pick-list">{links}</ul></main>
 </body>
 </html>
 """
 
 
 def sitemap(all_pages):
-    urls = [f"{BASE}{l}/{p}" for l in LANGS for p in all_pages] + [f"{BASE}privacy/"]
-    return ('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
-            + "".join(f"<url><loc>{u}</loc></url>\n" for u in urls) + "</urlset>\n")
+    today = datetime.date.today().isoformat()
+    out = ['<?xml version="1.0" encoding="UTF-8"?>',
+           '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">']
+    for p in all_pages:
+        alts = "".join(f'<xhtml:link rel="alternate" hreflang="{l}" href="{BASE}{l}/{p}"/>' for l in LANGS)
+        xdef = BASE if not p else f"{BASE}en/{p}"
+        alts += f'<xhtml:link rel="alternate" hreflang="x-default" href="{xdef}"/>'
+        for l in LANGS:
+            out.append(f"<url><loc>{BASE}{l}/{p}</loc><lastmod>{today}</lastmod>{alts}</url>")
+    out.append(f"<url><loc>{BASE}privacy/</loc></url>")
+    return "\n".join(out) + "\n</urlset>\n"
+
+
+def not_found():
+    links = "".join(f'<li lang="{l}"><a href="/{l}/" hreflang="{l}">{LANG_NAME[l]}</a></li>' for l in LANGS)
+    return f"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="robots" content="noindex">
+<title>404 · Party Mixer DJ</title>
+<link rel="icon" href="/assets/icon-192.png">
+<link rel="stylesheet" href="/assets/site.css">
+</head>
+<body>
+<main class="wrap pick"><p class="brand">{LOGO}<span>Party Mixer <b>DJ</b></span></p><h1>404</h1><ul>{links}</ul></main>
+</body>
+</html>
+"""
 
 
 def main():
@@ -479,6 +559,8 @@ def main():
 
         (ROOT / "index.html").write_text(root_index())
         (ROOT / "sitemap.xml").write_text(sitemap(page_ids))
+        (ROOT / "robots.txt").write_text(f"User-agent: *\nAllow: /\n\nSitemap: {BASE}sitemap.xml\n")
+        (ROOT / "404.html").write_text(not_found())
 
     print("ok")
 
