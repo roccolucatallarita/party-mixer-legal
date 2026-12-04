@@ -1,0 +1,487 @@
+#!/usr/bin/env python3
+"""Genera il sito di Party Mixer DJ (landing in 6 lingue + manuale online).
+
+Uso:  python3 tools/build_site.py ../party-mixer-android
+
+Legge da HEAD del repo Android (non dai file modificati e non committati):
+  - fastlane/metadata/android/<locale>/  testi e screenshot della scheda Play
+  - app/src/main/assets/manual/           manuale dell'app (markdown + immagini)
+  - app/src/main/res/font/space_grotesk_bold.ttf
+La cartella privacy/ e video/ non vengono toccate.
+"""
+import html
+import io
+import json
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+from pathlib import Path
+
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parent.parent
+BASE = "https://roccolucatallarita.github.io/party-mixer-legal/"
+PLAY = "https://play.google.com/store/apps/details?id=it.partymixer.dj"
+LANGS = ["it", "en", "de", "es", "fr", "pt"]
+LOCALE = {"it": "it-IT", "en": "en-US", "de": "de-DE", "es": "es-ES", "fr": "fr-FR", "pt": "pt-BR"}
+LANG_NAME = {"it": "Italiano", "en": "English", "de": "Deutsch", "es": "Español", "fr": "Français", "pt": "Português"}
+SHOTS = ["1_decks", "2_automix", "3_party", "4_fx", "5_sfx", "6_search", "7_playlists", "8_karaoke"]
+# Screenshot accanto a ciascuna sezione della descrizione Play (stesso ordine in tutte le lingue).
+SECTION_SHOT = {1: "4_fx", 2: "5_sfx", 3: "3_party", 4: "6_search"}
+
+UI = {
+    "it": dict(features="Funzioni", manual="Manuale", privacy="Privacy", play="Scarica da Google Play",
+               read_manual="Leggi il manuale", gallery="Dentro l'app", free="Gratis", pro="Pro",
+               manual_title="Manuale", manual_intro="Tutto quello che fa Party Mixer DJ, spiegato passo per passo. È lo stesso manuale che trovi nell'app.",
+               search="Cerca nel manuale", none="Nessun risultato.", prev="Precedente", next="Successivo",
+               toc="Indice", contact="Contatti: l'email di contatto è nella scheda su Google Play.",
+               android="Gratis per Android", skip="Vai al contenuto", lang="Lingua", pro_only="Funzione Pro",
+               home="Home"),
+    "en": dict(features="Features", manual="Manual", privacy="Privacy", play="Get it on Google Play",
+               read_manual="Read the manual", gallery="Inside the app", free="Free", pro="Pro",
+               manual_title="User manual", manual_intro="Everything Party Mixer DJ does, explained step by step. It's the same manual you find inside the app.",
+               search="Search the manual", none="No results.", prev="Previous", next="Next",
+               toc="Contents", contact="Contact: the contact email is on the Google Play listing.",
+               android="Free for Android", skip="Skip to content", lang="Language", pro_only="Pro feature",
+               home="Home"),
+    "de": dict(features="Funktionen", manual="Handbuch", privacy="Datenschutz", play="Jetzt bei Google Play",
+               read_manual="Zum Handbuch", gallery="Einblick in die App", free="Gratis", pro="Pro",
+               manual_title="Handbuch", manual_intro="Alles, was Party Mixer DJ kann, Schritt für Schritt erklärt. Es ist dasselbe Handbuch wie in der App.",
+               search="Im Handbuch suchen", none="Keine Treffer.", prev="Zurück", next="Weiter",
+               toc="Inhalt", contact="Kontakt: Die Kontakt-E-Mail steht im Google-Play-Eintrag.",
+               android="Kostenlos für Android", skip="Zum Inhalt", lang="Sprache", pro_only="Pro-Funktion",
+               home="Start"),
+    "es": dict(features="Funciones", manual="Manual", privacy="Privacidad", play="Disponible en Google Play",
+               read_manual="Leer el manual", gallery="Dentro de la app", free="Gratis", pro="Pro",
+               manual_title="Manual", manual_intro="Todo lo que hace Party Mixer DJ, explicado paso a paso. Es el mismo manual que encuentras en la app.",
+               search="Buscar en el manual", none="Sin resultados.", prev="Anterior", next="Siguiente",
+               toc="Índice", contact="Contacto: el email de contacto está en la ficha de Google Play.",
+               android="Gratis para Android", skip="Ir al contenido", lang="Idioma", pro_only="Función Pro",
+               home="Inicio"),
+    "fr": dict(features="Fonctions", manual="Manuel", privacy="Confidentialité", play="Disponible sur Google Play",
+               read_manual="Lire le manuel", gallery="Dans l'app", free="Gratuit", pro="Pro",
+               manual_title="Manuel", manual_intro="Tout ce que fait Party Mixer DJ, expliqué pas à pas. C'est le même manuel que dans l'app.",
+               search="Rechercher dans le manuel", none="Aucun résultat.", prev="Précédent", next="Suivant",
+               toc="Sommaire", contact="Contact : l'e-mail de contact figure sur la fiche Google Play.",
+               android="Gratuit pour Android", skip="Aller au contenu", lang="Langue", pro_only="Fonction Pro",
+               home="Accueil"),
+    "pt": dict(features="Recursos", manual="Manual", privacy="Privacidade", play="Disponível no Google Play",
+               read_manual="Ler o manual", gallery="Por dentro do app", free="Grátis", pro="Pro",
+               manual_title="Manual", manual_intro="Tudo o que o Party Mixer DJ faz, explicado passo a passo. É o mesmo manual que você encontra no app.",
+               search="Buscar no manual", none="Nenhum resultado.", prev="Anterior", next="Próximo",
+               toc="Sumário", contact="Contato: o e-mail de contato está na página do Google Play.",
+               android="Grátis para Android", skip="Pular para o conteúdo", lang="Idioma", pro_only="Recurso Pro",
+               home="Início"),
+}
+
+esc = html.escape
+IMG_SIZE = {}  # (lang, nome) -> (w, h)
+
+LOGO = ('<svg class="logo" viewBox="0 0 48 32" aria-hidden="true"><circle cx="16" cy="16" r="12" fill="none" '
+        'stroke="#45C8FF" stroke-width="4"/><circle cx="32" cy="16" r="12" fill="none" stroke="#FF5FA8" '
+        'stroke-width="4"/></svg>')
+PLAY_ICON = ('<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M4.6 2.3 13.9 12l-9.3 9.7c-.4-.2'
+             '-.6-.6-.6-1.1V3.4c0-.5.2-.9.6-1.1Zm10.4 10.8 2.4 2.5-10.9 6.2 8.5-8.7Zm4.3-3.3 2.2 1.3c.7.4.7 1.4 0 1.8'
+             'l-2.2 1.3-2.7-2.7 2.7-1.7ZM6.5 2.2l10.9 6.2-2.4 2.5-8.5-8.7Z"/></svg>')
+
+
+def export(android: Path, dest: Path):
+    data = subprocess.run(["git", "-C", str(android), "archive", "HEAD", "fastlane/metadata",
+                           "app/src/main/assets/manual", "app/src/main/res/font/space_grotesk_bold.ttf"],
+                          check=True, capture_output=True).stdout
+    with tarfile.open(fileobj=io.BytesIO(data)) as t:
+        t.extractall(dest, filter="data")
+
+
+# ---------- pagina comune ----------
+
+def page(lang, title, desc, body, depth, alt_path, extra_head="", nav_active=""):
+    up = "../" * depth
+    u = UI[lang]
+    alts = "".join(f'<link rel="alternate" hreflang="{l}" href="{BASE}{l}/{alt_path}">' for l in LANGS)
+    alts += f'<link rel="alternate" hreflang="x-default" href="{BASE}en/{alt_path}">'
+    langs = "".join(
+        f'<a href="{up}{l}/{alt_path}" hreflang="{l}" lang="{l}" data-lang="{l}"'
+        f'{" aria-current=\"true\"" if l == lang else ""}>{LANG_NAME[l]}</a>' for l in LANGS)
+
+    def nav(key, href):
+        cur = ' aria-current="page"' if key == nav_active else ""
+        return f'<a href="{href}"{cur}>{esc(u[key])}</a>'
+
+    return f"""<!doctype html>
+<html lang="{lang}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#07080B">
+<title>{esc(title)}</title>
+<meta name="description" content="{esc(desc)}">
+<link rel="canonical" href="{BASE}{lang}/{alt_path}">
+{alts}
+<meta property="og:title" content="{esc(title)}">
+<meta property="og:description" content="{esc(desc)}">
+<meta property="og:image" content="{BASE}assets/og/{lang}.png">
+<meta property="og:type" content="website">
+<link rel="icon" href="{up}assets/icon-192.png">
+<link rel="apple-touch-icon" href="{up}assets/icon-192.png">
+<link rel="stylesheet" href="{up}assets/site.css">
+{extra_head}</head>
+<body>
+<a class="skip" href="#main">{esc(u["skip"])}</a>
+<header class="top">
+<div class="wrap top-in">
+<a class="brand" href="{up}{lang}/">{LOGO}<span>Party Mixer <b>DJ</b></span></a>
+<nav class="menu" aria-label="Menu">{nav("features", f"{up}{lang}/#features")}{nav("manual", f"{up}{lang}/manual/")}{nav("privacy", f"{up}privacy/#{lang}")}</nav>
+<details class="langs"><summary aria-label="{esc(u["lang"])}">{lang.upper()}</summary><div>{langs}</div></details>
+</div>
+</header>
+<main id="main">
+{body}
+</main>
+<footer class="foot">
+<div class="wrap foot-in">
+<div><a class="brand" href="{up}{lang}/">{LOGO}<span>Party Mixer <b>DJ</b></span></a></div>
+<nav aria-label="Footer"><a href="{up}{lang}/manual/">{esc(u["manual"])}</a><a href="{up}privacy/#{lang}">{esc(u["privacy"])}</a><a href="{PLAY}&amp;hl={lang}">Google Play</a></nav>
+<p class="dim">{esc(u["contact"])}</p>
+</div>
+</footer>
+<script>document.querySelectorAll('[data-lang]').forEach(function(a){{a.addEventListener('click',function(){{try{{localStorage.setItem('lang',a.dataset.lang)}}catch(e){{}}}})}});</script>
+</body>
+</html>
+"""
+
+
+def play_btn(lang, cls="btn"):
+    return f'<a class="{cls}" href="{PLAY}&amp;hl={lang}">{PLAY_ICON}<span>{esc(UI[lang]["play"])}</span></a>'
+
+
+def shot(lang, name, up, alt, cls="shot", eager=False):
+    load = "eager" if eager else "lazy"
+    return (f'<img class="{cls}" src="{up}assets/shots/{lang}/{name}.webp" width="1280" height="720" '
+            f'alt="{esc(alt)}" loading="{load}" decoding="async">')
+
+
+# ---------- landing ----------
+
+def parse_store(meta: Path):
+    t = (meta / "full_description.txt").read_text().strip()
+    blocks = [b.split("\n") for b in t.split("\n\n")]
+    intro = blocks[0][0]
+    sections = []
+    notes = []
+    for b in blocks[1:]:
+        if len(b) == 1:
+            notes.append(b[0])
+            continue
+        items = [x[1:].strip() for x in b[1:] if x.startswith("•")]
+        paras = [x for x in b[1:] if not x.startswith("•")]
+        sections.append(dict(title=b[0], items=items, paras=paras))
+    return dict(title=(meta / "title.txt").read_text().strip(),
+                short=(meta / "short_description.txt").read_text().strip(),
+                intro=intro, sections=sections, notes=notes)
+
+
+def landing(lang, s, chapters):
+    u = UI[lang]
+    up = "../"
+    hero_sec, feats, freepro = s["sections"][0], s["sections"][1:-1], s["sections"][-1]
+    manual_note, disclaimer = s["notes"][0], s["notes"][1]
+
+    feat_html = []
+    for i, f in enumerate(feats, start=1):
+        lis = "".join(f"<li>{esc(x)}</li>" for x in f["items"])
+        feat_html.append(f"""<section class="feat{' rev' if i % 2 == 0 else ''}">
+<div class="feat-txt"><p class="kicker">0{i}</p><h2>{esc(f["title"])}</h2><ul class="ticks">{lis}</ul></div>
+<figure class="device">{shot(lang, SECTION_SHOT[i], up, f["title"])}</figure>
+</section>""")
+
+    gallery = "".join(
+        f'<a href="{up}assets/shots/{lang}/{n}.webp">{shot(lang, n, up, s["title"], "g")}</a>' for n in SHOTS)
+    chips = "".join(f'<a class="chip" href="manual/#{c["id"]}">{esc(c["title"][lang])}</a>' for c in chapters)
+    fp = freepro["paras"]
+
+    body = f"""<section class="hero">
+<div class="wrap hero-in">
+<div class="hero-txt">
+<p class="eyebrow">{esc(u["android"])}</p>
+<h1>{esc(hero_sec["title"])}</h1>
+<p class="lead">{esc(s["intro"])}</p>
+<p>{esc(hero_sec["paras"][0] if hero_sec["paras"] else "")}</p>
+<div class="ctas">{play_btn(lang)}<a class="btn ghost" href="manual/">{esc(u["read_manual"])}</a></div>
+</div>
+<figure class="device hero-dev">{shot(lang, "2_automix", up, s["short"], eager=True)}</figure>
+</div>
+</section>
+<div class="wrap" id="features">
+{''.join(feat_html)}
+</div>
+<section class="band">
+<div class="wrap">
+<h2 class="center">{esc(freepro["title"])}</h2>
+<div class="plans">
+<div class="plan"><p class="tag">{esc(u["free"])}</p><p>{esc(fp[0])}</p></div>
+<div class="plan pro"><p class="tag">{esc(u["pro"])}</p><p>{esc(fp[1])}</p></div>
+</div>
+</div>
+</section>
+<section class="wrap">
+<h2 class="center">{esc(u["gallery"])}</h2>
+<div class="gallery">{gallery}</div>
+</section>
+<section class="wrap manual-cta">
+<h2>{esc(u["manual_title"])}</h2>
+<p>{esc(manual_note)}</p>
+<div class="chips">{chips}</div>
+<p><a class="btn ghost" href="manual/">{esc(u["read_manual"])}</a></p>
+</section>
+<section class="wrap final">
+<h2>{esc(s["short"])}</h2>
+<div class="ctas center">{play_btn(lang)}</div>
+<p class="dim">{esc(disclaimer)}</p>
+</section>"""
+    return page(lang, s["title"], s["short"], body, 1, "", nav_active="features")
+
+
+# ---------- manuale ----------
+
+def split_front(text):
+    meta = {}
+    if text.startswith("---"):
+        _, fm, text = text.split("---", 2)
+        for line in fm.strip().splitlines():
+            k, _, v = line.partition(":")
+            meta[k.strip()] = v.strip()
+    return meta, text.strip()
+
+
+def slug(s):
+    s = re.sub(r"[^\w\s-]", "", s.lower(), flags=re.U)
+    return re.sub(r"\s+", "-", s).strip("-")
+
+
+def inline(t, titles):
+    t = esc(t, quote=False)
+
+    def wiki(m):
+        target = m.group(1)
+        pid, _, anchor = target.partition("#")
+        href = f"{pid}.html" + (f"#{anchor}" if anchor else "")
+        return f'<a href="{href}">{esc(titles.get(pid, pid))}</a>'
+
+    t = re.sub(r"\[\[([^\]]+)\]\]", wiki, t)
+    t = re.sub(r"\[([^\]]+)\]\((https?://[^)\s]+)\)", r'<a href="\2">\1</a>', t)
+    t = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", t)
+    t = re.sub(r"(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])", r"<em>\1</em>", t)
+    t = re.sub(r"`([^`]+)`", r"<code>\1</code>", t)
+    return t
+
+
+def md(text, titles, lang, up, alt):
+    out, para, lst = [], [], None
+
+    def flush():
+        nonlocal para, lst
+        if para:
+            out.append(f"<p>{inline(' '.join(para), titles)}</p>")
+            para = []
+        if lst:
+            tag, items = lst
+            out.append(f"<{tag}>" + "".join(f"<li>{inline(i, titles)}</li>" for i in items) + f"</{tag}>")
+            lst = None
+
+    for raw in text.splitlines():
+        line = raw.rstrip()
+        if not line.strip():
+            flush()
+            continue
+        if m := re.match(r"^(#{2,4})\s+(.*)", line):
+            flush()
+            n = len(m.group(1))
+            out.append(f'<h{n} id="{slug(m.group(2))}">{inline(m.group(2), titles)}</h{n}>')
+        elif m := re.match(r"^!\[([\w-]+)\]\s*$", line):
+            flush()
+            w, h = IMG_SIZE.get((lang, m.group(1)), (1280, 576))
+            out.append(f'<figure class="mshot{" tall" if h > w else ""}"><img src="{up}assets/manual/{lang}/{m.group(1)}.webp" '
+                       f'width="{w}" height="{h}" alt="{esc(alt)}" loading="lazy" decoding="async"></figure>')
+        elif line.startswith(">"):
+            flush()
+            if out and out[-1].startswith('<aside class="note">'):
+                out[-1] = out[-1][:-12] + " " + inline(line.lstrip("> "), titles) + "</p></aside>"
+            else:
+                out.append(f'<aside class="note"><p>{inline(line.lstrip("> "), titles)}</p></aside>')
+        elif m := re.match(r"^\s*[-•]\s+(.*)", line):
+            if para:
+                flush()
+            if not lst or lst[0] != "ul":
+                flush()
+                lst = ("ul", [])
+            lst[1].append(m.group(1))
+        elif m := re.match(r"^\s*\d+[.)]\s+(.*)", line):
+            if para:
+                flush()
+            if not lst or lst[0] != "ol":
+                flush()
+                lst = ("ol", [])
+            lst[1].append(m.group(1))
+        elif lst:
+            lst[1][-1] += " " + line.strip()
+        else:
+            para.append(line.strip())
+    flush()
+    return "\n".join(out)
+
+
+def manual(lang, mdir: Path, index, out: Path):
+    u = UI[lang]
+    pages = []
+    for ch in index["chapters"]:
+        for p in ch["pages"]:
+            meta, body = split_front((mdir / lang / f"{p['id']}.md").read_text())
+            pages.append(dict(id=p["id"], pro=p.get("pro", False), ch=ch, title=meta.get("title", p["id"]),
+                              kw=meta.get("keywords", ""), body=body))
+    titles = {p["id"]: p["title"] for p in pages}
+    pro_badge = f'<span class="badge" title="{esc(u["pro_only"])}">PRO</span>'
+
+    def toc(current=None, filt=False):
+        parts = []
+        for ch in index["chapters"]:
+            lis = []
+            for p in (x for x in pages if x["ch"] is ch):
+                cur = ' aria-current="page"' if p["id"] == current else ""
+                kw = f' data-k="{esc((p["title"] + " " + p["kw"]).lower())}"' if filt else ""
+                lis.append(f'<li{kw}><a href="{p["id"]}.html"{cur}>{esc(p["title"])}</a>'
+                           f'{pro_badge if p["pro"] else ""}</li>')
+            parts.append(f'<section class="toc-ch" id="{ch["id"]}"><h3>{esc(ch["title"][lang])}</h3><ul>{"".join(lis)}</ul></section>')
+        return "".join(parts)
+
+    out.mkdir(parents=True, exist_ok=True)
+    search = f"""<div class="msearch"><input type="search" id="q" placeholder="{esc(u["search"])}" aria-label="{esc(u["search"])}" autocomplete="off"></div>
+<p class="dim" id="none" hidden>{esc(u["none"])}</p>
+<script>
+(function(){{var q=document.getElementById('q'),none=document.getElementById('none');
+function norm(s){{return s.toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g,'')}}
+q.addEventListener('input',function(){{var w=norm(q.value).split(/\\s+/).filter(Boolean),any=false;
+document.querySelectorAll('.toc-ch').forEach(function(s){{var vis=0;s.querySelectorAll('li').forEach(function(li){{var k=norm(li.dataset.k);
+var ok=w.every(function(x){{return k.indexOf(x)>=0}});li.hidden=!ok;if(ok)vis++}});s.hidden=!vis;if(vis)any=true}});none.hidden=any}});}})();
+</script>"""
+    body = f"""<div class="wrap mhome">
+<h1>{esc(u["manual_title"])}</h1>
+<p class="lead">{esc(u["manual_intro"])}</p>
+{search}
+<div class="toc-grid">{toc(filt=True)}</div>
+</div>"""
+    (out / "index.html").write_text(page(lang, f'{u["manual_title"]} · Party Mixer DJ', u["manual_intro"], body, 2,
+                                         "manual/", nav_active="manual"))
+
+    for i, p in enumerate(pages):
+        prev_ = pages[i - 1] if i > 0 else None
+        next_ = pages[i + 1] if i + 1 < len(pages) else None
+        pn = ""
+        if prev_:
+            pn += f'<a class="pn prev" href="{prev_["id"]}.html"><small>{esc(u["prev"])}</small>{esc(prev_["title"])}</a>'
+        else:
+            pn += "<span></span>"
+        if next_:
+            pn += f'<a class="pn next" href="{next_["id"]}.html"><small>{esc(u["next"])}</small>{esc(next_["title"])}</a>'
+        content = md(p["body"], titles, lang, "../../", p["title"])
+        first = re.sub(r"<[^>]+>", "", content.split("\n", 1)[0])[:160]
+        body = f"""<div class="wrap mdoc">
+<aside class="side"><details class="side-d"><summary>{esc(u["toc"])}</summary>{toc(p["id"])}</details></aside>
+<article class="prose">
+<nav class="crumbs"><a href="./">{esc(u["manual_title"])}</a> › {esc(p["ch"]["title"][lang])}</nav>
+<h1>{esc(p["title"])}{pro_badge if p["pro"] else ""}</h1>
+{content}
+<nav class="pager">{pn}</nav>
+</article>
+</div>
+<script>(function(){{var d=document.querySelector('.side-d');if(matchMedia('(min-width:960px)').matches)d.open=true;
+var c=d.querySelector('[aria-current]');if(c&&d.open)c.scrollIntoView({{block:'center'}});}})();</script>"""
+        (out / f'{p["id"]}.html').write_text(page(lang, f'{p["title"]} · {u["manual_title"]} Party Mixer DJ', first,
+                                                    body, 2, f'manual/{p["id"]}.html', nav_active="manual"))
+    return pages
+
+
+# ---------- radice ----------
+
+def root_index():
+    links = "".join(f'<li><a href="{l}/" hreflang="{l}" lang="{l}">{LANG_NAME[l]}</a></li>' for l in LANGS)
+    alts = "".join(f'<link rel="alternate" hreflang="{l}" href="{BASE}{l}/">' for l in LANGS)
+    return f"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Party Mixer DJ</title>
+<meta name="description" content="Two-deck DJ console that mixes in time by itself. Guests request songs by QR.">
+{alts}<link rel="alternate" hreflang="x-default" href="{BASE}">
+<link rel="icon" href="assets/icon-192.png">
+<link rel="stylesheet" href="assets/site.css">
+<script>(function(){{var ok={{it:1,en:1,de:1,es:1,fr:1,pt:1}},l=(location.hash||'').slice(1);
+if(!ok[l]){{try{{l=localStorage.getItem('lang')}}catch(e){{l=null}}}}
+if(!ok[l]){{var n=navigator.languages||[navigator.language||'it'];l='en';for(var i=0;i<n.length;i++){{var c=(n[i]||'').slice(0,2).toLowerCase();if(ok[c]){{l=c;break}}}}}}
+location.replace(l+'/');}})();</script>
+</head>
+<body>
+<main class="wrap pick"><p class="brand">{LOGO}<span>Party Mixer <b>DJ</b></span></p><ul>{links}</ul></main>
+</body>
+</html>
+"""
+
+
+def sitemap(all_pages):
+    urls = [f"{BASE}{l}/{p}" for l in LANGS for p in all_pages] + [f"{BASE}privacy/"]
+    return ('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+            + "".join(f"<url><loc>{u}</loc></url>\n" for u in urls) + "</urlset>\n")
+
+
+def main():
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    android = Path(sys.argv[1]).resolve()
+    with tempfile.TemporaryDirectory() as td:
+        src = Path(td)
+        export(android, src)
+        meta = src / "fastlane/metadata/android"
+        mdir = src / "app/src/main/assets/manual"
+        index = json.loads((mdir / "index.json").read_text())
+        assets = ROOT / "assets"
+
+        for d in [*(ROOT / l for l in LANGS), assets / "shots", assets / "manual", assets / "og"]:
+            shutil.rmtree(d, ignore_errors=True)
+        (assets / "fonts").mkdir(parents=True, exist_ok=True)
+        shutil.copy(src / "app/src/main/res/font/space_grotesk_bold.ttf", assets / "fonts/space-grotesk-bold.ttf")
+        icon = Image.open(meta / "it-IT/images/icon.png")
+        icon.resize((192, 192), Image.LANCZOS).save(assets / "icon-192.png", optimize=True)
+
+        page_ids = None
+        for lang in LANGS:
+            loc = meta / LOCALE[lang]
+            (assets / "shots" / lang).mkdir(parents=True)
+            for n in SHOTS:
+                im = Image.open(loc / f"images/phoneScreenshots/{n}.jpg").convert("RGB")
+                im.resize((1280, 720), Image.LANCZOS).save(assets / "shots" / lang / f"{n}.webp", quality=80, method=6)
+            (assets / "og").mkdir(exist_ok=True)
+            Image.open(loc / "images/featureGraphic.png").save(assets / "og" / f"{lang}.png", optimize=True)
+            shutil.copytree(mdir / "img" / lang, assets / "manual" / lang)
+            for f in (mdir / "img" / lang).glob("*.webp"):
+                IMG_SIZE[(lang, f.stem)] = Image.open(f).size
+
+            s = parse_store(loc)
+            (ROOT / lang).mkdir()
+            (ROOT / lang / "index.html").write_text(landing(lang, s, index["chapters"]))
+            pages = manual(lang, mdir, index, ROOT / lang / "manual")
+            page_ids = ["", "manual/"] + [f'manual/{p["id"]}.html' for p in pages]
+
+        (ROOT / "index.html").write_text(root_index())
+        (ROOT / "sitemap.xml").write_text(sitemap(page_ids))
+
+    print("ok")
+
+
+if __name__ == "__main__":
+    main()
