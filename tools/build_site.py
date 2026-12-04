@@ -30,7 +30,7 @@ ROOT = Path(__file__).resolve().parent.parent
 BASE = "https://partymixer.it/"
 PLAY = "https://play.google.com/store/apps/details?id=it.partymixer.dj"
 # ID di misurazione GA4 dello stream web di partymixer.it. Vuoto = niente Analytics, niente banner, nessun cookie.
-GA_ID = "G-QD6NFRCRGT"
+GA_ID = "G-D3NMYJEBDE"
 LANGS = ["it", "en", "de", "es", "fr", "pt"]
 LOCALE = {"it": "it-IT", "en": "en-US", "de": "de-DE", "es": "es-ES", "fr": "fr-FR", "pt": "pt-BR"}
 LANG_NAME = {"it": "Italiano", "en": "English", "de": "Deutsch", "es": "Español", "fr": "Français", "pt": "Português"}
