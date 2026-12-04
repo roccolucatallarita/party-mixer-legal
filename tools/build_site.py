@@ -23,7 +23,7 @@ from pathlib import Path
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
-BASE = "https://roccolucatallarita.github.io/party-mixer-legal/"
+BASE = "https://partymixer.it/"
 PLAY = "https://play.google.com/store/apps/details?id=it.partymixer.dj"
 LANGS = ["it", "en", "de", "es", "fr", "pt"]
 LOCALE = {"it": "it-IT", "en": "en-US", "de": "de-DE", "es": "es-ES", "fr": "fr-FR", "pt": "pt-BR"}

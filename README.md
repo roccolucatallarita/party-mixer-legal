@@ -1,7 +1,7 @@
 # Party Mixer DJ – sito web
 
 Sito statico dell'app (GitHub Pages, branch `main`, cartella radice):
-<https://roccolucatallarita.github.io/party-mixer-legal/>
+<https://partymixer.it/> (dominio in `CNAME`, DNS su Register.it)
 
 - `/` sceglie la lingua (hash, scelta salvata, lingua del browser) e rimanda a `/<lingua>/`
 - `/<lingua>/` pagina dell'app in 6 lingue (it, en, de, es, fr, pt)
