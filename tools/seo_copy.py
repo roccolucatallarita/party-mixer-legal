@@ -38,6 +38,35 @@ SEO = {
         },
         screenshot="Schermata",
         languages="Lingue",
+        # Testi della landing orientati alla conversione (installazione da Google Play).
+        # Se una lingua non ha "cro", la landing resta quella generata dalla scheda Play.
+        cro=dict(
+            eyebrow="Gratis per Android · Nessuna esperienza da DJ",
+            lead="Collega il telefono alle casse e premi Auto mix: la musica va avanti a tempo, "
+                 "senza buchi tra un brano e l'altro, e gli ospiti chiedono le canzoni inquadrando un QR.",
+            play="Scarica gratis da Google Play",
+            how_link="Come funziona",
+            trust=["Gli ospiti non installano niente", "Funziona anche senza Internet"],
+            problem_title="Chi mette la musica stasera?",
+            problem="Di solito tocca a qualcuno restare tutta la sera attaccato al telefono: silenzi tra una "
+                    "canzone e l'altra e un «metti questa!» ogni due minuti. Con Party Mixer DJ la musica non "
+                    "si ferma e le richieste finiscono in coda da sole.",
+            steps_title="Pronta in tre passi",
+            steps=[
+                ("Collega le casse", "Bluetooth o cavo: vanno bene le casse che hai già."),
+                ("Premi Auto mix", "L'app mette in ordine i brani, li porta a tempo e fa partire ogni passaggio a inizio frase."),
+                ("Mostra il QR", "Gli ospiti lo inquadrano e chiedono le canzoni dal loro telefono, anche da iPhone."),
+            ],
+            feat_leads=[
+                "Quando hai voglia di prendere il comando, hai sotto le dita gli stessi strumenti di un DJ.",
+                "Tu stai con gli amici: ai passaggi ci pensa l'app.",
+                "Ognuno sceglie la sua canzone e nessuno ti chiede più il telefono.",
+                "Usa i brani che hai già sul telefono, senza abbonamenti di streaming.",
+            ],
+            plans_note="Inizi gratis. Pro lo attivi solo se ti serve, anche per una sola festa con il pass da 36 ore senza rinnovo.",
+            final_title="Stasera la musica la fa il telefono. Tu goditi la festa.",
+            sticky="Scarica gratis",
+        ),
     ),
     "en": dict(
         title="Party Mixer DJ – Party DJ App with Auto Mix for Android",

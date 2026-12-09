@@ -183,3 +183,28 @@ section.wrap{padding-top:3.5rem;padding-bottom:1rem}
 .pick-list li{width:100%}
 .pick-list a{border-radius:12px!important}
 .pick-list p{margin:.35rem 1rem 0}
+
+/* landing orientata alla conversione */
+.trust{list-style:none;display:flex;flex-wrap:wrap;gap:.4rem 1.1rem;padding:0;margin:1rem 0 0;color:var(--muted);font-size:.92rem}
+.trust li{position:relative;padding-left:1.25rem}
+.trust li::before{content:"";position:absolute;left:0;top:.45rem;width:10px;height:6px;border-left:2px solid var(--lime);border-bottom:2px solid var(--lime);transform:rotate(-45deg)}
+.trust.center{justify-content:center}
+.how{text-align:center;max-width:60rem}
+.how .lead{color:var(--muted);max-width:46rem;margin-inline:auto}
+.steps-title{margin-top:2.5rem;color:var(--lime);text-transform:uppercase;letter-spacing:.06em;font-size:.9rem}
+.steps{list-style:none;padding:0;margin:1.25rem 0 0;display:grid;gap:1rem;text-align:left}
+@media(min-width:800px){.steps{grid-template-columns:repeat(3,1fr)}}
+.steps li{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:1.4rem}
+.steps h3{font-family:var(--head);font-size:1.2rem;margin:.6rem 0 .35rem}
+.steps p{color:var(--muted);margin:0}
+.num{display:inline-grid;place-items:center;width:2rem;height:2rem;border-radius:50%;background:var(--a);color:var(--on);font:700 1rem var(--head)}
+.steps li:nth-child(2) .num{background:var(--b)}
+.steps li:nth-child(3) .num{background:var(--lime)}
+.feat-lead{color:var(--text);font-size:1.08rem}
+.plans-note{margin-top:.9rem}
+.sticky-cta{position:fixed;left:0;right:0;bottom:0;z-index:6;padding:.6rem 16px calc(.6rem + env(safe-area-inset-bottom));background:rgba(7,8,11,.92);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-top:1px solid var(--line)}
+.sticky-cta .btn{width:100%;justify-content:center}
+.sticky-cta[hidden]{display:none}
+@media(min-width:700px){.sticky-cta{display:none!important}}
+@media(max-width:699px){.hero{padding-top:2rem}.hero-in{gap:1.75rem}h1{font-size:2.15rem}.lead{font-size:1.1rem}}
+@media(min-width:960px){.hero-in.hero-in{grid-template-columns:1.1fr 1.15fr}}

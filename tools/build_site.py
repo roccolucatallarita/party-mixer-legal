@@ -84,6 +84,96 @@ UI = {
 }
 
 esc = html.escape
+
+# ---------- test A/B ----------
+# Gli esperimenti stanno in ab/esperimenti/*.json (vedi ab/LEGGIMI.md).
+# Entrano nel sito solo quelli con "stato": "attivo". Ogni variante può cambiare i testi del blocco
+# "cro" della lingua (campi in AB_FIELDS) e aggiungere CSS che vale solo per lei.
+AB_DIR = ROOT / "ab" / "esperimenti"
+AB_FIELDS = {"eyebrow", "lead", "play", "how_link", "problem_title", "problem", "steps_title",
+             "plans_note", "final_title", "sticky"}
+AB_STATES = {"bozza", "attivo", "in_pausa", "concluso"}
+
+
+def load_ab():
+    exps = []
+    for f in sorted(AB_DIR.glob("*.json")) if AB_DIR.is_dir() else []:
+        e = json.loads(f.read_text())
+        eid = e.get("id", "")
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,30}", eid) or eid != f.stem:
+            sys.exit(f"{f}: 'id' deve essere [a-z0-9-] e uguale al nome del file")
+        if e.get("stato") not in AB_STATES:
+            sys.exit(f"{f}: stato non valido ({e.get('stato')}), usa uno tra {sorted(AB_STATES)}")
+        var = e.get("varianti") or {}
+        if "a" not in var or len(var) < 2:
+            sys.exit(f"{f}: servono almeno due varianti e la prima deve chiamarsi 'a' (controllo)")
+        if var["a"].get("modifiche"):
+            sys.exit(f"{f}: la variante 'a' è il controllo e non può avere modifiche")
+        for k, v in var.items():
+            if not re.fullmatch(r"[a-z]", k):
+                sys.exit(f"{f}: nome variante '{k}' non valido (una lettera minuscola)")
+            bad = set(v.get("modifiche", {})) - AB_FIELDS - {"css"}
+            if bad:
+                sys.exit(f"{f}: campi non modificabili {sorted(bad)}; ammessi {sorted(AB_FIELDS)} e 'css'")
+        if sum(v.get("peso", 0) for v in var.values()) != 100:
+            sys.exit(f"{f}: i pesi delle varianti devono sommare 100")
+        if e["stato"] == "attivo":
+            exps.append(e)
+    for lang in LANGS:
+        act = [e for e in exps if lang in e.get("lingue", [])]
+        fields = [k for e in act for v in e["varianti"].values() for k in v.get("modifiche", {}) if k != "css"]
+        if len(fields) != len(set(fields)):
+            sys.exit(f"{lang}: due esperimenti attivi cambiano lo stesso testo; mettine uno in pausa")
+    return exps
+
+
+AB = []  # esperimenti attivi, riempito in main()
+
+
+def ab_for(lang):
+    return [e for e in AB if lang in e.get("lingue", [])]
+
+
+def ab_text(lang, cro, key):
+    """Testo del campo `key`: se un esperimento attivo lo varia, una <span> per variante."""
+    for e in ab_for(lang):
+        var = e["varianti"]
+        if any(key in v.get("modifiche", {}) for v in var.values()):
+            return "".join(f'<span data-ab="{e["id"]}:{k}">{esc(v.get("modifiche", {}).get(key, cro[key]))}</span>'
+                           for k, v in var.items())
+    return esc(cro[key])
+
+
+def ab_head(lang, up):
+    """CSS che mostra solo la variante assegnata + script che la assegna prima del primo disegno."""
+    act = ab_for(lang)
+    if not act:
+        return ""
+    css = []
+    for e in act:
+        i = e["id"]
+        for k, v in e["varianti"].items():
+            if k == "a":  # senza JavaScript resta visibile il controllo
+                css.append(f'html[data-ab-{i}]:not([data-ab-{i}="a"]) [data-ab="{i}:a"]{{display:none}}')
+            else:
+                css.append(f'html:not([data-ab-{i}="{k}"]) [data-ab="{i}:{k}"]{{display:none}}')
+            extra = v.get("modifiche", {}).get("css", "")
+            for rule in [r.strip() for r in extra.split("}") if r.strip()]:
+                sel, _, body = rule.partition("{")
+                sels = ",".join(f'html[data-ab-{i}="{k}"] {x.strip()}' for x in sel.split(","))
+                css.append(f"{sels}{{{body.strip()}}}")
+    cfg = [{"id": e["id"], "v": list(e["varianti"]), "w": [v["peso"] for v in e["varianti"].values()]} for e in act]
+    js = ("(function(){var E=" + json.dumps(cfg, separators=(",", ":")) + ",d=document.documentElement,o={},st={};"
+          "var q=location.search.match(/[?&]ab=([^&]+)/);"
+          "if(q)decodeURIComponent(q[1]).split(',').forEach(function(p){var k=p.split(':');o[k[0]]=k[1]});"
+          "try{st=JSON.parse(localStorage.getItem('pm-ab')||'{}')}catch(e){}"
+          "E.forEach(function(x){var v=o[x.id]||st[x.id];if(x.v.indexOf(v)<0){var r=Math.random()*100,c=0;v=x.v[0];"
+          "for(var i=0;i<x.v.length;i++){c+=x.w[i];if(r<c){v=x.v[i];break}}}st[x.id]=v;d.setAttribute('data-ab-'+x.id,v)});"
+          "try{localStorage.setItem('pm-ab',JSON.stringify(st))}catch(e){}"
+          "window.pmAb=E.map(function(x){return x.id+':'+st[x.id]})})();")
+    return (f'<style>{"".join(css)}</style>\n<script>{js}</script>\n'
+            f'<script src="{up}assets/ab.js" defer></script>\n')
+
 IMG_SIZE = {}  # (lang, nome) -> (w, h)
 
 LOGO = ('<svg class="logo" viewBox="0 0 48 32" aria-hidden="true"><circle cx="16" cy="16" r="12" fill="none" '
@@ -173,8 +263,9 @@ def consent(lang, up):
     return f'<script src="{up}assets/consent.js" data-ga="{GA_ID}" data-lang="{lang}" defer></script>\n'
 
 
-def play_btn(lang, cls="btn"):
-    return f'<a class="{cls}" href="{PLAY}&amp;hl={lang}">{PLAY_ICON}<span>{esc(UI[lang]["play"])}</span></a>'
+def play_btn(lang, cls="btn", label=None, label_html=None):
+    label_html = label_html or esc(label or UI[lang]["play"])
+    return f'<a class="{cls}" href="{PLAY}&amp;hl={lang}">{PLAY_ICON}<span>{label_html}</span></a>'
 
 
 def shot(lang, name, up, alt, cls="shot", eager=False):
@@ -209,12 +300,15 @@ def landing(lang, s, chapters):
     up = "../"
     hero_sec, feats, freepro = s["sections"][0], s["sections"][1:-1], s["sections"][-1]
     manual_note, disclaimer = s["notes"][0], s["notes"][1]
+    cro = seo.get("cro")
+    T = (lambda k: ab_text(lang, cro, k)) if cro else None
+    cta_html = T("play") if cro else None
 
     feat_html = []
     for i, f in enumerate(feats, start=1):
         lis = "".join(f"<li>{esc(x)}</li>" for x in f["items"])
         feat_html.append(f"""<section class="feat{' rev' if i % 2 == 0 else ''}">
-<div class="feat-txt"><p class="kicker">0{i}</p><h2>{esc(f["title"])}</h2><ul class="ticks">{lis}</ul></div>
+<div class="feat-txt"><p class="kicker">0{i}</p><h2>{esc(f["title"])}</h2>{f'<p class="feat-lead">{esc(cro["feat_leads"][i - 1])}</p>' if cro else ""}<ul class="ticks">{lis}</ul></div>
 <figure class="device">{shot(lang, SECTION_SHOT[i], up, seo["shots"][SECTION_SHOT[i]])}</figure>
 </section>""")
 
@@ -237,34 +331,70 @@ def landing(lang, s, chapters):
     ]
     chips = "".join(f'<a class="chip" href="manual/#{c["id"]}">{esc(c["title"][lang])}</a>' for c in chapters)
     fp = freepro["paras"]
+    if cro:
+        trust = "".join(f"<li>{esc(t)}</li>" for t in cro["trust"])
+        hero_txt = f"""<p class="eyebrow">{T("eyebrow")}</p>
+<h1>{esc(seo["h1"])}</h1>
+<p class="lead">{T("lead")}</p>
+<div class="ctas">{play_btn(lang, label_html=cta_html)}<a class="btn ghost" href="#come-funziona">{T("how_link")}</a></div>
+<ul class="trust">{trust}</ul>"""
+        steps = "".join(f'<li><span class="num">{n}</span><h3>{esc(t)}</h3><p>{esc(d)}</p></li>'
+                        for n, (t, d) in enumerate(cro["steps"], start=1))
+        how = f"""<section class="wrap how" id="come-funziona">
+<h2>{T("problem_title")}</h2>
+<p class="lead">{T("problem")}</p>
+<h3 class="steps-title">{T("steps_title")}</h3>
+<ol class="steps">{steps}</ol>
+</section>
+"""
+        plans_cta = f"""<div class="ctas center">{play_btn(lang, label_html=cta_html)}</div>
+<p class="dim center plans-note">{T("plans_note")}</p>
+"""
+        final_title_html = T("final_title")
+        final_trust = f'<ul class="trust center">{trust}</ul>'
+        sticky = (f'<div class="sticky-cta" hidden>{play_btn(lang, label_html=T("sticky"))}</div>\n'
+                  # Barra CTA fissa su mobile: compare quando nessun altro pulsante Play è a schermo e il banner
+                  # dei cookie è chiuso. I clic su Play diventano un evento GA4 solo se il visitatore ha accettato.
+                  "<script>(function(){var b=document.querySelector('.sticky-cta'),seen=new Set();"
+                  "function up(){b.hidden=seen.size>0||!!document.querySelector('.consent:not([hidden])')}"
+                  "if(b&&'IntersectionObserver' in window){var o=new IntersectionObserver(function(es){es.forEach(function(e){"
+                  "e.isIntersecting?seen.add(e.target):seen.delete(e.target)});up()});"
+                  "document.querySelectorAll('.hero .ctas,.final .ctas,.plans-cta .ctas,.foot').forEach(function(el){o.observe(el)});"
+                  "addEventListener('scroll',up,{passive:true})}"
+                  "document.addEventListener('click',function(e){var a=e.target.closest('a');"
+                  "if(a&&a.href.indexOf('play.google.com')>-1&&window.gtag){var s=a.closest('section,.sticky-cta,footer');gtag('event','play_click',{placement:s?(s.id||s.className):'page',ab:(window.pmAb||[]).join(',')})}})})();</script>")
+    else:
+        hero_txt = f"""<p class="eyebrow">{esc(u["android"])} · {esc(hero_sec["title"])}</p>
+<h1>{esc(seo["h1"])}</h1>
+<p class="lead">{esc(s["intro"])}</p>
+<p>{esc(hero_sec["paras"][0] if hero_sec["paras"] else "")}</p>
+<div class="ctas">{play_btn(lang)}<a class="btn ghost" href="manual/">{esc(u["read_manual"])}</a></div>"""
+        how = plans_cta = final_trust = sticky = ""
+        final_title_html = esc(s["short"])
 
     body = f"""<section class="hero">
 <div class="wrap hero-in">
 <div class="hero-txt">
-<p class="eyebrow">{esc(u["android"])} · {esc(hero_sec["title"])}</p>
-<h1>{esc(seo["h1"])}</h1>
-<p class="lead">{esc(s["intro"])}</p>
-<p>{esc(hero_sec["paras"][0] if hero_sec["paras"] else "")}</p>
-<div class="ctas">{play_btn(lang)}<a class="btn ghost" href="manual/">{esc(u["read_manual"])}</a></div>
+{hero_txt}
 </div>
 <figure class="device hero-dev">{shot(lang, "2_automix", up, seo["shots"]["2_automix"], eager=True)}</figure>
 </div>
 </section>
-<div class="wrap" id="features">
+{how}<div class="wrap" id="features">
 {''.join(feat_html)}
 </div>
 <section class="wrap uses">
 <h2>{esc(seo["uses_title"])}</h2>
 <p class="lead">{esc(seo["uses"])}</p>
 </section>
-<section class="band">
+<section class="band plans-cta">
 <div class="wrap">
 <h2 class="center">{esc(freepro["title"])}</h2>
 <div class="plans">
 <div class="plan"><p class="tag">{esc(u["free"])}</p><p>{esc(fp[0])}</p></div>
 <div class="plan pro"><p class="tag">{esc(u["pro"])}</p><p>{esc(fp[1])}</p></div>
 </div>
-</div>
+{plans_cta}</div>
 </section>
 <section class="wrap">
 <h2 class="center">{esc(u["gallery"])}</h2>
@@ -281,11 +411,12 @@ def landing(lang, s, chapters):
 <div class="faq-list">{faq}</div>
 </section>
 <section class="wrap final">
-<h2>{esc(s["short"])}</h2>
-<div class="ctas center">{play_btn(lang)}</div>
-<p class="dim">{esc(disclaimer)}</p>
-</section>"""
-    return page(lang, seo["title"], seo["desc"], body, 1, "", extra_head=jsonld(ld), nav_active="features")
+<h2>{final_title_html}</h2>
+<div class="ctas center">{play_btn(lang, label_html=cta_html)}</div>
+{final_trust}<p class="dim">{esc(disclaimer)}</p>
+</section>
+{sticky}"""
+    return page(lang, seo["title"], seo["desc"], body, 1, "", extra_head=ab_head(lang, up) + jsonld(ld), nav_active="features")
 
 
 def jsonld(objs):
@@ -534,6 +665,7 @@ def main():
     with tempfile.TemporaryDirectory() as td:
         src = Path(td)
         export(android, src)
+        AB[:] = load_ab()
         meta = src / "fastlane/metadata/android"
         mdir = src / "app/src/main/assets/manual"
         index = json.loads((mdir / "index.json").read_text())
